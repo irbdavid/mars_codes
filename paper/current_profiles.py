@@ -385,30 +385,30 @@ if __name__ == "__main__":
     loaded_grids = {}
     grid_colors = {}
 
-    location = cfg.RESULTS
+    location = cfg.PAPER_GRIDS
     grids_to_load = [
         (
-            "grid_dr0.04_dth10_dphi18__mag_mse_2014-10-11_2020-08-14_n15_all.pickle",
+            "grid_all.pickle",
             "All_",
             "black",
         ),
         (
-            "grid_dr0.04_dth10_dphi18__mag_mse_2014-10-11_2020-08-14_n15_NH.pickle",
+            "grid_NH.pickle",
             "NH_",
             "C0",
         ),
         (
-            "grid_dr0.04_dth10_dphi18__mag_mse_2014-10-11_2020-08-14_n15_high_pdyn.pickle",
+            "grid_high_pdyn.pickle",
             "High_",
             "C3",
         ),
         (
-            "grid_dr0.04_dth10_dphi18__mag_mse_2014-10-11_2020-08-14_n15_low_pdyn.pickle",
+            "grid_low_pdyn.pickle",
             "Low_",
             "C1",
         ),
         (
-            "grid_dr0.04_dth10_dphi18__mag_mse_2014-10-11_2020-08-14_n15_intermediate_pdyn.pickle",
+            "grid_intermediate_pdyn.pickle",
             "Intermediate_",
             "C2",
         ),

@@ -531,10 +531,8 @@ if __name__ == "__main__":
     import mars_currents.config as cfg
     from mars_currents.grid import load_grid
 
-    location = cfg.RESULTS
-    pickled_grid = (
-        "grid_dr0.04_dth10_dphi18__mag_mse_2014-10-11_2020-08-14_n15_all.pickle"
-    )
+    location = cfg.PAPER_GRIDS
+    pickled_grid = "grid_all.pickle"
     grid = load_grid(load_from_file=True, file_path=location / pickled_grid)
     grid.calculate_JdotE()
     grid.calculate_JxB()

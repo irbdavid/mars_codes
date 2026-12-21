@@ -1,11 +1,10 @@
-"""Make the dynamic-pressure grids and solar-wind figures used in the paper.
+"""Solar-wind diagnostics and pressure definitions for the paper.
 
-This is intentionally a paper script, not a general command-line tool. Edit the
-settings below when the input data or analysis choices change, then run
-
-    python paper/build_pdyn_grids.py
+The original filename is retained for existing imports. Run paper.build_grids
+to build all five Grids together.
 """
 
+import json
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
@@ -13,28 +12,18 @@ import spiceypy as spice
 from matplotlib.ticker import NullFormatter
 
 import mars_currents.config as cfg
-from mars_currents.grid import Grid
 from mars_currents.solar_wind import ALPHA_MASS_KG, PROTON_MASS_KG
 from mars_currents.spice_codes import load_spice_kernels
 
-# Turn off scalar divide warnings
-np.seterr(divide="ignore")
 
 savefig_kwargs = dict(bbox_inches="tight", pad_inches=0)
 
 # -----------------------------------------------------------------------------
 # Inputs and analysis choices
 
-# This file must have been produced by ``mse_processing`` with
-# ``aberration=4``. The correction is applied to the MSO vectors before their
-# transformation to MSE; ``Grid.bin_data()`` does not apply it, and it should
-# not be applied again here.
-MAG_FILE = cfg.DATA / "mag_mse_2014-10-11_2020-08-14_n15_all.csv"
-# MAG_FILE = cfg.DATA / "mag_mse_2014-10-20_2020-08-13_n20_all.csv"
 SOLAR_WIND_FILE = cfg.DATA / "drivers_merge_l2_hires_recent.txt"
 SPICE_KERNEL = cfg.KERNELS / "maven_time_frames.tm"
-OUTPUT_STEM = "grid_dr0.04_dth10_dphi18__mag_mse_2014-10-11_2020-08-14_n15"
-# OUTPUT_STEM = "mag_mse_2014-10-20_2020-08-13_n20_all_NEW"
+OUTPUT_STEM = "paper"
 
 SOLAR_WIND_COLUMNS = [
     "UT",
@@ -49,13 +38,6 @@ SOLAR_WIND_COLUMNS = [
     "By",
     "Bz",
 ]
-
-GRID_PARAMETERS = dict(
-    dr=0.04,
-    dth_deg=10,
-    dphi_deg=18,
-    r_lim=(1.04, 2.5),
-)
 
 PRESSURE_GROUPS = {
     "low": "C0",
@@ -126,25 +108,45 @@ def prepare_solar_wind(solar_wind):
 def pressure_groups(pressure):
     """Split pressure below Q1, from Q1 through Q3, and above Q3."""
     q1, median, q3 = np.nanpercentile(pressure, (25, 50, 75), method="median_unbiased")
-    groups = {
-        "low": pressure < q1,
-        "intermediate": (pressure >= q1) & (pressure <= q3),
-        "high": pressure > q3,
+    quartiles = (q1, median, q3)
+    return pressure_masks(pressure, quartiles), quartiles
+
+
+def pressure_masks(pressure, quartiles):
+    """Use the same driver thresholds for both the drivers and MAG samples."""
+    q1, _, q3 = quartiles
+    finite = np.isfinite(pressure)
+    return {
+        "low": finite & (pressure < q1),
+        "intermediate": finite & (pressure >= q1) & (pressure <= q3),
+        "high": finite & (pressure > q3),
     }
-    return groups, (q1, median, q3)
+
+
+def drivers_for_master(metadata):
+    """Select the driver interval once, before applying any population masks."""
+    load_spice_kernels(SPICE_KERNEL)
+    drivers = prepare_solar_wind(read_solar_wind())
+    use = drivers.et.between(metadata["first_et"], metadata["last_et"])
+    drivers = drivers.loc[use & np.isfinite(drivers.p_dyn)].reset_index(drop=True)
+    if drivers.empty:
+        raise ValueError("No solar-wind pressure data overlap the master interval")
+    return drivers
+
+
+def pressure_series(solar_wind):
+    """Average duplicate pressure measurements before interpolation."""
+    return solar_wind.dropna(subset=["et", "p_dyn"]).groupby("et")["p_dyn"].mean()
 
 
 def pressure_at_mag_times(mag_times, solar_wind):
     """Linearly interpolate pressure onto MAG times without extrapolation."""
-    ordered = solar_wind[["et", "p_dyn"]].dropna().sort_values("et")
-    ordered = ordered.groupby("et", as_index=False)["p_dyn"].mean()
-    return np.interp(
-        mag_times,
-        ordered["et"],
-        ordered["p_dyn"],
-        left=np.nan,
-        right=np.nan,
+    series = (
+        pressure_series(solar_wind)
+        if isinstance(solar_wind, pd.DataFrame)
+        else solar_wind
     )
+    return np.interp(mag_times, series.index, series.values, left=np.nan, right=np.nan)
 
 
 # -----------------------------------------------------------------------------
@@ -187,7 +189,7 @@ def plot_solar_wind_distributions(solar_wind, groups, quartiles):
     pressure = solar_wind["p_dyn"]
     quartile_groups = {
         "Q1": pressure < q1,
-        "IQR": (pressure >= q1) & (pressure < q3),
+        "IQR": groups["intermediate"],
         "Q4": pressure > q3,
         "All": np.ones(len(solar_wind), dtype=bool),
     }
@@ -209,7 +211,7 @@ def plot_solar_wind_distributions(solar_wind, groups, quartiles):
     report = statistics.to_string(
         index=False, float_format=lambda value: f"{value:.6g}"
     )
-    report_file = cfg.DATA / f"{OUTPUT_STEM}_solar_wind_distribution_statistics.txt"
+    report_file = cfg.PLOTS / f"{OUTPUT_STEM}_solar_wind_distribution_statistics.txt"
     report_file.write_text(report + "\n", encoding="utf-8")
     print("Solar-wind mean and standard deviation by dynamic-pressure quartile:")
     print(report)
@@ -517,75 +519,22 @@ def plot_clock_angle_waits(solar_wind):
 
     summary = pd.DataFrame(summary)
     summary.to_csv(
-        cfg.DATA / f"{OUTPUT_STEM}_clock_angle_waiting_times.csv", index=False
+        cfg.PLOTS / f"{OUTPUT_STEM}_clock_angle_waiting_times.csv", index=False
     )
     print(summary.to_string(index=False))
 
 
 # -----------------------------------------------------------------------------
-# Grid construction
+# Solar-wind diagnostics
 
 
-def build_pressure_grids(mag, pressure_at_mag, quartiles):
-    """Write the three selected data sets and pass each one to Grid."""
-    q1, _, q3 = quartiles
-    finite = np.isfinite(pressure_at_mag)
-    groups = {
-        "low": finite & (pressure_at_mag < q1),
-        "intermediate": finite & (pressure_at_mag >= q1) & (pressure_at_mag <= q3),
-        "high": finite & (pressure_at_mag > q3),
-    }
-    grid_columns = [
-        "Bx_mse",
-        "By_mse",
-        "Bz_mse",
-        "X_mse",
-        "Y_mse",
-        "Z_mse",
-        "R_mse",
-        "th_mse",
-        "phi_mse",
-    ]
-
-    for name in PRESSURE_GROUPS:
-        selected_file = cfg.DATA / f"{OUTPUT_STEM}_{name}_pdyn.csv"
-        mag.loc[groups[name], grid_columns].to_csv(selected_file, index=False)
-
-        grid = Grid(
-            **GRID_PARAMETERS,
-            name=f"{OUTPUT_STEM}_{name}_pdyn",
-            file_name=f"{OUTPUT_STEM}_{name}_pdyn",
-        )
-        grid.bin_data(selected_file)
-        grid.current_densities()
-        grid.currents_uncertainties()
-        grid.save(cfg.DATA)
-
-
-def main(recompute=False):
-    cfg.DATA.mkdir(parents=True, exist_ok=True)
-    cfg.PLOTS.mkdir(parents=True, exist_ok=True)
-
-    mag = pd.read_csv(MAG_FILE)
-    load_spice_kernels(SPICE_KERNEL)
-    solar_wind = prepare_solar_wind(read_solar_wind())
-
-    # Use only solar-wind observations overlapping the MAG record.
-    solar_wind = solar_wind[
-        solar_wind["et"].between(mag["time"].min(), mag["time"].max())
-    ].reset_index(drop=True)
+def main():
+    metadata = json.loads((cfg.PAPER_RUN / "master.json").read_text())
+    solar_wind = drivers_for_master(metadata)
     groups, quartiles = pressure_groups(solar_wind["p_dyn"])
-    q1, median, q3 = quartiles
-    print(f"Pdyn quartiles: Q1={q1:.3f}, median={median:.3f}, Q3={q3:.3f} nPa")
     plot_solar_wind_distributions(solar_wind, groups, quartiles)
     plot_solar_wind_ecdfs(solar_wind, quartiles)
     plot_clock_angle_waits(solar_wind)
-
-    pressure = pressure_at_mag_times(mag["time"], solar_wind)
-
-    if recompute:
-        print("Building low, intermediate, and high dynamic-pressure grids")
-        build_pressure_grids(mag, pressure, quartiles)
 
 
 if __name__ == "__main__":

@@ -1,32 +1,35 @@
+"""Collect the twelve computed paper figures. Figures 1 and 2 are manual sketches."""
+
 import shutil
-from pathlib import Path
+
+from mars_currents import config as cfg
 
 figurenames = {
-    "Figure1": "<Banana sketch>",
-    "Figure2": "<Grid sketch>",
-    "All_B.pdf": "data/dr0.04_dth10_dphi18_mag_mse_2014-10-11_2020-08-14_n15_all.csv-SmoothedB.pdf",
-    "All_J.pdf": "data/dr0.04_dth10_dphi18_mag_mse_2014-10-11_2020-08-14_n15_all.csv-Currents.pdf",
-    "NH_B.pdf": "data/dr0.04_dth10_dphi18_mag_mse_2014-10-11_2020-08-14_n15_NH.csv-SmoothedB.pdf",
-    "NH_J.pdf": "data/dr0.04_dth10_dphi18_mag_mse_2014-10-11_2020-08-14_n15_NH.csv-Currents.pdf",
-    "SWDist.pdf": "data/mag_mse_2014-10-20_2020-08-13_n20_all_NEW_solar_wind_distributions.pdf",
-    "Pdyn_B.pdf": "data/BsmrPdyn.pdf",
-    "Pdyn_J.pdf": "data/JthPdyn.pdf",
-    "Pdyn_JdotE.pdf": "data/JdotEPdyn.pdf",
-    "DaysideI.pdf": "data/NH_tail_currents_dayside.pdf",
-    "DaysideJdotE.pdf": "data/PowerProfile_All__NH__High__Intermediate__Low_.pdf",
-    "DistJdotE.pdf": "data/JdotEPdyn_distributions.pdf",
-    "DistJth.pdf": "data/JthPdyn_distributions.pdf",
+    "All_B.pdf": "grid_all-SmoothedB.pdf",
+    "All_J.pdf": "grid_all-Currents.pdf",
+    "NH_B.pdf": "grid_NH-SmoothedB.pdf",
+    "NH_J.pdf": "grid_NH-Currents.pdf",
+    "SWDist.pdf": "paper_solar_wind_distributions.pdf",
+    "Pdyn_B.pdf": "BsmrPdyn.pdf",
+    "Pdyn_J.pdf": "JthPdyn.pdf",
+    "Pdyn_JdotE.pdf": "JdotEPdyn.pdf",
+    "DaysideI.pdf": "NH_tail_currents_dayside.pdf",
+    "DaysideJdotE.pdf": "PowerProfile_All__NH__High__Intermediate__Low_.pdf",
+    "DistJdotE.pdf": "JdotEPdyn_distributions.pdf",
+    "DistJth.pdf": "JthPdyn_distributions.pdf",
 }
 
-outdir = Path("../data/PaperFigures/")
-outdir.mkdir(parents=True, exist_ok=True)
 
-for figure, source in figurenames.items():
-    source = Path("../" + source)
+def collect(source_dir, outdir):
+    """Use only the plots from one run. Fail if a required plot is missing."""
+    sources = {name: source_dir / filename for name, filename in figurenames.items()}
+    for path in sources.values():
+        if not path.is_file():
+            raise FileNotFoundError(path)
+    outdir.mkdir(parents=True, exist_ok=False)
+    for name, path in sources.items():
+        shutil.copy2(path, outdir / name)
 
-    if source.is_file():
-        destination = outdir / figure
-        shutil.copy2(source, destination)
-        print(f"{source} -> {destination}")
-    else:
-        print(f"Skipping {figure}: {source} not found")
+
+if __name__ == "__main__":
+    collect(cfg.PLOTS, cfg.PLOTS / "PaperFigures")

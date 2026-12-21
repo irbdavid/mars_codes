@@ -1,9 +1,9 @@
 import csv
+import json
 from pathlib import Path
 
 import matplotlib.pyplot as plt
 import numpy as np
-import pandas as pd
 from scipy.stats import page_trend_test
 
 import mars_currents.config as cfg
@@ -14,20 +14,10 @@ from mars_currents.solar_wind import (
     required_incident_radius_rm,
 )
 
-try:
-    from paper.build_pdyn_grids import (
-        SOLAR_WIND_COLUMNS,
-        SOLAR_WIND_FILE,
-        prepare_solar_wind,
-        pressure_groups,
-    )
-except ModuleNotFoundError:  # Direct execution: python paper/pdyn_comparisons.py
-    from build_pdyn_grids import (
-        SOLAR_WIND_COLUMNS,
-        SOLAR_WIND_FILE,
-        prepare_solar_wind,
-        pressure_groups,
-    )
+if __package__:
+    from .build_pdyn_grids import drivers_for_master, pressure_groups
+else:
+    from build_pdyn_grids import drivers_for_master, pressure_groups
 
 PRESSURE_LABELS = ("Low", "Intermediate", "High")
 savefig_kwargs = dict(bbox_inches="tight", pad_inches=0)
@@ -55,28 +45,12 @@ OBSERVED_POWER_MW = {
     "intermediate": 1187.0,
     "high": 3590.0,
 }
-SOLAR_WIND_INTERVAL_UTC = ("2014-10-11", "2020-08-15")
 
 
 def report_incident_solar_wind_power():
     """Calculate and save paper-ready incident solar-wind power statistics."""
-    solar_wind = pd.read_csv(
-        SOLAR_WIND_FILE,
-        sep=r"\s+",
-        names=SOLAR_WIND_COLUMNS,
-        comment="#",
-    )
-    timestamps = pd.to_datetime(
-        solar_wind["UT"].str.replace("/", "T", regex=False),
-        utc=True,
-        errors="coerce",
-    )
-    start, stop = (pd.Timestamp(value, tz="UTC") for value in SOLAR_WIND_INTERVAL_UTC)
-    solar_wind = solar_wind.loc[timestamps.ge(start) & timestamps.lt(stop)].reset_index(
-        drop=True
-    )
-    solar_wind = prepare_solar_wind(solar_wind)
-
+    metadata = json.loads((cfg.PAPER_RUN / "master.json").read_text())
+    solar_wind = drivers_for_master(metadata)
     groups, quartiles = pressure_groups(solar_wind["p_dyn"])
     statistics = incident_power_statistics(
         solar_wind,
@@ -512,30 +486,20 @@ incident_power_statistics_table = report_incident_solar_wind_power()
 loaded_grids = {}
 grid_colors = {}
 
-location = cfg.RESULTS
+location = cfg.PAPER_GRIDS
 grids_to_load = [
-    # (
-    #     "grid_dr0.04_dth10_dphi18__mag_mse_2014-10-11_2020-08-14_n15_all.pickle",
-    #     "All_",
-    #     "black",
-    # ),
-    # (
-    #     "grid_dr0.04_dth10_dphi18__mag_mse_2014-10-11_2020-08-14_n15_NH.pickle",
-    #     "NH_",
-    #     "C0",
-    # ),
     (
-        "grid_dr0.04_dth10_dphi18__mag_mse_2014-10-11_2020-08-14_n15_low_pdyn.pickle",
+        "grid_low_pdyn.pickle",
         "Low_",
         "C1",
     ),
     (
-        "grid_dr0.04_dth10_dphi18__mag_mse_2014-10-11_2020-08-14_n15_intermediate_pdyn.pickle",
+        "grid_intermediate_pdyn.pickle",
         "Intermediate_",
         "C2",
     ),
     (
-        "grid_dr0.04_dth10_dphi18__mag_mse_2014-10-11_2020-08-14_n15_high_pdyn.pickle",
+        "grid_high_pdyn.pickle",
         "High_",
         "C3",
     ),

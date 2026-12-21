@@ -54,7 +54,8 @@ derived fields, and omits the individual magnetic measurements. Use
 Saving leaves the in-memory Grid unchanged. In a reloaded compact Grid,
 `cell.B_mse_sph` is `None`. Rebin the source data to recover individual vectors.
 
-For paper-specific workflows, see [paper/README.md](paper/README.md).
+See the [paper workflow](paper/README.md) to build the shared MSE master and
+the All, geographic NH and three dynamic-pressure Grids.
 For field-aligned currents, tests, and notebook setup, see the
 [appendix below](#appendix).
 

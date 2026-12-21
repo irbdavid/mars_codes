@@ -8,9 +8,9 @@ from mars_currents import binning
 from mars_currents.grid import load_grid
 from mars_currents.maps import cartesian_plane_map, mollweide_maps, single_mollweide_map
 
-grid_name = "grid_dr0.04_dth10_dphi18__mag_mse_2014-10-11_2020-08-14_n15_all.pickle"
+grid_name = "grid_all.pickle"
 
-grid = load_grid(load_from_file=True, file_path=cfg.RESULTS / grid_name)
+grid = load_grid(load_from_file=True, file_path=cfg.PAPER_GRIDS / grid_name)
 
 localtimes = [-6, -3, 0, 3, 6]
 localtimes = [-6, -4, -2, 0, 2, 4]
@@ -39,5 +39,5 @@ for lt, ax in zip(localtimes, axs):
     # plt.xlim(-3, 0)
 cb = fig.colorbar(mesh, ax=axs)
 cb.set_label(parameter)
-plt.savefig(f"Azimuth{parameter}.pdf")
+plt.savefig(cfg.PLOTS / f"Azimuth{parameter}.pdf")
 plt.show()

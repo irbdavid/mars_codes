@@ -9,11 +9,8 @@ from mars_currents import binning
 from mars_currents.grid import Grid, load_grid
 from mars_currents.maps import mollweide_maps
 
-# MS only?
-data_file_name = cfg.RESULTS / "mag_mse_2014-10-20_2020-08-13_ms_n20_all.csv"
-
-
-data_file_name = cfg.RESULTS / "mag_mse_2014-10-20_2020-08-13_n20_all.csv"
+# Exploratory finer geometry, outside the five paper products.
+data_file_name = cfg.PAPER_RUN / "master.csv"
 
 params = dict(
     dr=0.01,

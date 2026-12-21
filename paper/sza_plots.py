@@ -26,11 +26,11 @@ from mars_currents.grid import load_grid
 from mars_currents.maps import DEFAULT_BOUNDARY_PARAMETERS, MARS_RADIUS_KM
 
 GRID_FILES = (
-    "grid_dr0.04_dth10_dphi18__mag_mse_2014-10-11_2020-08-14_n15_all.pickle",
-    "grid_dr0.04_dth10_dphi18__mag_mse_2014-10-11_2020-08-14_n15_NH.pickle",
-    "grid_dr0.04_dth10_dphi18__mag_mse_2014-10-11_2020-08-14_n15_low_pdyn.pickle",
-    "grid_dr0.04_dth10_dphi18__mag_mse_2014-10-11_2020-08-14_n15_intermediate_pdyn.pickle",
-    "grid_dr0.04_dth10_dphi18__mag_mse_2014-10-11_2020-08-14_n15_high_pdyn.pickle",
+    "grid_all.pickle",
+    "grid_NH.pickle",
+    "grid_low_pdyn.pickle",
+    "grid_intermediate_pdyn.pickle",
+    "grid_high_pdyn.pickle",
 )
 
 DEFAULT_PARAMETERS = ("Jr", "Jth", "Jphi")
@@ -713,7 +713,7 @@ def main(argv=None):
     grid_paths = (
         _expand_grid_arguments(args.grid)
         if args.grid
-        else [cfg.RESULTS / name for name in GRID_FILES]
+        else [cfg.PAPER_GRIDS / name for name in GRID_FILES]
     )
     parameter_stem = "all_parameters" if args.all else "_".join(parameters)
     hemisphere = {
