@@ -486,7 +486,8 @@ def test_smooth_magnetic_field_populates_bsm_fields():
     assert cell.Br == grid.Br[cell.phi_idx, cell.th_idx, cell.r_idx]
     assert cell.Bsmr == grid.Bsmr[cell.phi_idx, cell.th_idx, cell.r_idx]
     assert cell.Bsmr != cell.Br
-    assert cell.sigma_Bsmphi == cell.sigma_Bphi
+    # At a corner, boundary extension gives the centre four of seven votes.
+    assert cell.sigma_Bsmphi == pytest.approx(0.3 * np.sqrt(4**2 + 3) / 7)
 
 
 def test_bin_data_keeps_raw_and_smoothed_cell_fields_separate(tmp_path):

@@ -486,9 +486,9 @@ class Grid:
                 if not hasattr(cell, canonical) and hasattr(cell, legacy):
                     setattr(cell, canonical, getattr(cell, legacy))
 
-            cell.sigma_Bsmr = cell.sigma_Br
-            cell.sigma_Bsmth = cell.sigma_Bth
-            cell.sigma_Bsmphi = cell.sigma_Bphi
+        # Older pickles only stored unpropagated cell-level aliases.
+        if hasattr(self, "Bsmr") and not hasattr(self, "sigma_Bsmr"):
+            self._smooth_field_errors()
 
         return self
 
@@ -1365,6 +1365,34 @@ class Grid:
 
         self._refresh_current_density_arrays()
 
+    def _smooth_field_errors(self):
+        """Propagate independent bin errors through the seven-point mean.
+
+        Match boundary="extend": repeated copies of the central cell have
+        one combined weight. Missing field values are excluded, but a valid
+        field with unknown uncertainty leaves the result unknown.
+        """
+        multiplicity = np.ones(self.shape, dtype=int)
+        for axis in range(3):
+            for edge in (0, -1):
+                np.swapaxes(multiplicity, axis, 0)[edge] += 1
+        for comp in ("r", "th", "phi"):
+            field = getattr(self, "B" + comp)
+            sigma = self._cell_scalar_array("sigma_B" + comp)
+            variance = (multiplicity * sigma) ** 2
+            count = multiplicity.copy()
+            for axis in range(3):
+                for step in (-1, 1):
+                    valid = np.roll(np.isfinite(field), step, axis)
+                    np.swapaxes(valid, axis, 0)[0 if step == 1 else -1] = False
+                    count += valid
+                    variance += np.where(valid, np.roll(sigma, step, axis) ** 2, 0)
+            error = np.where(np.isfinite(field), np.sqrt(variance) / count, np.nan)
+            name = "sigma_Bsm" + comp
+            setattr(self, name, error)
+            for cell in self.cells:
+                setattr(cell, name, error[cell.phi_idx, cell.th_idx, cell.r_idx])
+
     def smooth_magnetic_field(self):
         """Populate smoothed magnetic-field arrays and matching Cell aliases."""
         for attr in ("Br", "Bth", "Bphi"):
@@ -1413,9 +1441,8 @@ class Grid:
             cell.Bsmr = self.Bsmr[idx]
             cell.Bsmth = self.Bsmth[idx]
             cell.Bsmphi = self.Bsmphi[idx]
-            cell.sigma_Bsmr = cell.sigma_Br
-            cell.sigma_Bsmth = cell.sigma_Bth
-            cell.sigma_Bsmphi = cell.sigma_Bphi
+
+        self._smooth_field_errors()
 
         self._populate_cartesian_vector("Bsm")
 

@@ -219,14 +219,11 @@ class Cell:
 
     def sigma(self, A):
         """Return the standard error of an array while ignoring NaN values."""
-        warnings.filterwarnings(action="ignore", message="Mean of empty slice")
-        if len(A) > 1:
-            sigma = np.sqrt(
-                np.nansum((A - np.nanmean(A)) ** 2, axis=0) / (len(A) * (len(A) - 1)),
-            )
-        else:
-            sigma = np.nan
-        return sigma
+        values = np.asarray(A)
+        values = values[np.isfinite(values)]
+        if values.size < 2:
+            return np.nan
+        return np.std(values, ddof=1) / np.sqrt(values.size)
 
     def B_average(self):
         """Store mean magnetic-field components and their standard errors."""

@@ -134,25 +134,22 @@ def div(center, field="B"):
 
 
 def sigma_gradient(center, field, comp, resp):
-    """Estimate uncertainty in a finite-difference gradient.
+    """Propagate independent endpoint errors through the difference used by curl.
 
-    Parameters use the package's component naming convention. For example,
-    ``field="B"`` and ``comp="r"`` reads ``sigma_Br`` from the center and its
-    neighbours. ``resp`` selects the coordinate direction with respect to which
-    the gradient is taken.
+    A missing neighbour gives a one-sided difference. No covariance between
+    estimates is included, even when their smoothing kernels overlap.
     """
-
     minus = _resolved_neighbour(center, resp, -1, field)
     plus = _resolved_neighbour(center, resp, +1, field)
+    if plus is minus:
+        return np.nan
+    coord = resp + "_c"
+    hi, lo = getattr(plus, coord), getattr(minus, coord)
+    delta = _signed_angular_separation(hi, lo) if resp == "phi" else hi - lo
+    if delta == 0:
+        return np.nan
     sigma_attr = "sigma_" + field + comp
-
-    sigma_gr = np.sqrt(
-        getattr(minus, sigma_attr) ** 2
-        + 2 * getattr(center, sigma_attr) ** 2
-        + getattr(plus, sigma_attr) ** 2,
-    ) / (np.sqrt(2) * getattr(center, "d" + resp))
-
-    return sigma_gr
+    return np.hypot(getattr(minus, sigma_attr), getattr(plus, sigma_attr)) / abs(delta)
 
 
 def radial_profile(
