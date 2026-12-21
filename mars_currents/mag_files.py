@@ -6,6 +6,7 @@ import glob
 import os
 import re
 from datetime import datetime, timedelta
+from itertools import islice
 from pathlib import Path
 from urllib.request import urlretrieve
 
@@ -49,7 +50,7 @@ def mag_files_list(start, end, frame, sampl):
     finish = time(end)
     list_file_names = []
 
-    while int(t.doy) <= int(finish.doy) or t.year < finish.year:
+    while (t.year, int(t.doy)) <= (finish.year, int(finish.doy)):
         date_time = year_doy2date_str(t.year, t.doy)
         date_str = f"{date_time}"
         list_file_names.append(_mag_file_name(date_str, frame, sampl))
@@ -78,7 +79,7 @@ def create_paths(start, end, frame, sampl, data_path, verbose=True):
         if not bool(file_in_path):
             not_exist.append(file_path)
         elif len(file_in_path) > 1:
-            paths.append(file_in_path[-1])
+            paths.append(max(file_in_path))  # fixed-width version and revision
         else:
             paths.append(file_in_path[0])
 
@@ -86,6 +87,37 @@ def create_paths(start, end, frame, sampl, data_path, verbose=True):
         print("Paths of files: \n", paths)
 
     return [paths, not_exist]
+
+
+def read_mag_day(path, stride=1):
+    """Read one STS file as ET, B (nT) and position (km), in file order.
+
+    Sample every stride-th record starting with record zero. The last rows
+    sometimes fall on the following UTC day, even across a year boundary.
+    """
+    if stride < 1:
+        raise ValueError("MAG stride must be positive")
+    with open(path, "rb") as stream:
+        count = 0
+        for line in stream:
+            count = count + 1 if line.strip() == b"END_OBJECT" else 0
+            if count == 4:
+                break
+        else:
+            raise ValueError(f"Could not parse MAG header in {path}")
+        data = np.loadtxt(
+            islice(stream, 0, None, stride),
+            usecols=(0, 6, 7, 8, 9, 11, 12, 13),
+            ndmin=2,
+        )
+
+    year, day = data[:, 0], data[:, 1]
+    dates = year.astype(int) * 1000 + np.floor(day).astype(int)
+    for date in np.unique(dates):
+        midnight = spice.utc2et(f"{date // 1000:04d}-{date % 1000:03d}T00:00:00")
+        rows = dates == date
+        day[rows] = midnight + (day[rows] - np.floor(day[rows])) * 86400
+    return data[:, 1:]
 
 
 def load_mag_data(
@@ -107,64 +139,16 @@ def load_mag_data(
         for no_file in not_exist:
             print(f"{no_file}")
         print("--------------------------------------------------------------------")
-    output = {"time": None}
-
-    if verbose:
-        print("Loading files: \n")
-
-    for name in paths:
+    if not paths:
+        raise FileNotFoundError(f"No MAG files found between {start} and {end}")
+    stride = 1 if re_sampling is None else re_sampling
+    days = []
+    for path in paths:
         if verbose:
-            print("\r", name, end=" ")
-
-        # header size is variable. Find four END_OBJECT in a row
-        count = 0
-        skip = 1
-
-        with open(name) as f:
-            for line in f.readlines():
-                skip += 1
-
-                if line.strip() == "END_OBJECT":
-                    count += 1
-
-                else:
-                    count = 0
-
-                if count == 3:
-                    break
-            else:
-                raise ValueError("Could not parse the header in file %s" % f)
-
-        year = name.split("_")[-3][:4] + "-001T00:00:00.000"
-
-        if re_sampling is not None:
-            c = []
-
-            with open(name) as f:
-                for line_count, line in enumerate(f.readlines()[skip:]):
-                    if line_count % re_sampling == 0:
-                        line_array = np.fromstring(line, sep=" ").tolist()
-
-                        c.append(line_array[6:10] + line_array[11:14])
-
-            c = np.stack(c, axis=1)
-
-        else:
-            c = np.loadtxt(name, skiprows=skip, usecols=[6, 7, 8, 9, 11, 12, 13]).T
-
-        c[0] = (c[0] - 1.0) * 86400.0 + spice.utc2et(year)
-
-        if name == paths[0]:
-            output["b"] = np.array(c[1:4])
-            output["time"] = np.array(c[0])
-            output["position"] = np.array(c[4:])
-
-        else:
-            output["b"] = np.hstack((output["b"], np.array(c[1:4])))
-            output["time"] = np.hstack((output["time"], np.array(c[0])))
-            output["position"] = np.hstack((output["position"], np.array(c[4:])))
-
-    return output
+            print("\r", path, end=" ")
+        days.append(read_mag_day(path, stride))
+    samples = np.concatenate(days)
+    return {"time": samples[:, 0], "b": samples[:, 1:4].T, "position": samples[:, 4:].T}
 
 
 BASE_URL = "https://lasp.colorado.edu/maven/sdc/public/data/sci/mag/l2"

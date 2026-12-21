@@ -573,8 +573,11 @@ class Grid:
 
         return grid
 
-    def to_dict(self) -> dict:
+    def to_dict(self, *, keep_measurements: bool = True) -> dict:
         """Convert the grid and its cells into a dictionary representation.
+
+        Include available sample vectors by default for in-memory round trips.
+        Set keep_measurements=False to omit them and retain the cell statistics.
 
         Returns
         -------
@@ -584,11 +587,12 @@ class Grid:
         """
         grid_dict = self.__dict__.copy()
 
-        # Remove cells as they'll be serialized in cells_dict
+        # Preserve attribute order for reproducible pickle checksums. Set
+        # subtraction would randomise the order between Python processes.
         save_dict = {
-            k: grid_dict[k]
-            for k in grid_dict.keys() - {"cells"}
-            if not k.startswith("_")
+            k: value
+            for k, value in grid_dict.items()
+            if k not in {"cells", "cells_dict", "save_dict"} and not k.startswith("_")
         }
 
         save_dict["cells_dict"] = {}
@@ -597,9 +601,10 @@ class Grid:
         for cell in self.cells:
             cell_dict = cell.__dict__
             cell_save_dict = {
-                k: cell_dict[k]
-                for k in cell_dict.keys()
-                - {
+                k: value
+                for k, value in cell_dict.items()
+                if k
+                not in {
                     "r",
                     "th",
                     "phi",
@@ -611,7 +616,9 @@ class Grid:
                 }
             }
 
-            save_dict["cells_dict"].update({c: cell_save_dict})
+            if not keep_measurements or cell.B_mse_sph is None:
+                cell_save_dict.pop("B_mse_sph", None)
+            save_dict["cells_dict"][c] = cell_save_dict
 
             neighbours_indices = {}
             for coordinate in cell_dict["neighbours"].keys():
@@ -751,20 +758,29 @@ class Grid:
 
         return cls.from_dict(grid_dict)
 
-    def save(self, directory: str | Path = ".") -> Path:
+    def save(
+        self, directory: str | Path = ".", *, keep_measurements: bool = False
+    ) -> Path:
         """Serialize this grid to a pickle file.
 
         Parameters
         ----------
         directory : str or Path, optional
             Directory where the pickle file should be written. Default is '.'.
+        keep_measurements : bool, optional
+            Include each cell's individual spherical magnetic field vectors.
+            Counts, statistics and derived quantities are always retained.
 
         Returns
         -------
         Path
             Path to the saved pickle file.
         """
-        grid_dict = self.to_dict()
+        if keep_measurements and any(cell.B_mse_sph is None for cell in self.cells):
+            raise ValueError(
+                "Individual measurements are unavailable. Rebin before saving them."
+            )
+        grid_dict = self.to_dict(keep_measurements=keep_measurements)
         filename = self.file_name
         if not filename.endswith(".pickle"):
             filename = filename + ".pickle"
@@ -999,6 +1015,8 @@ class Grid:
 
                 for attr in cell_dict.keys():
                     cell.__setattr__(attr, cell_dict[attr])
+                if "B_mse_sph" not in cell_dict:
+                    cell.B_mse_sph = None
 
                 cells.append(cell)
 
@@ -1467,71 +1485,48 @@ class Grid:
         """
         if data_file_name is None:
             raise FileNotFoundError("No data file given \n")
-        self._clear_binned_products()
-
         print(f"Loading data from {data_file_name}")
+        with pd.read_csv(data_file_name, chunksize=500_000) as frames:
+            return self.bin_frames(frames)
 
-        # Read the mag_mse file into a pandas dataframe
-        df = pd.read_csv(data_file_name)
-        df = df.drop(df[np.isnan(df["R_mse"])].index)
-        df = df[
-            [
-                "Bx_mse",
-                "By_mse",
-                "Bz_mse",
-                "X_mse",
-                "Y_mse",
-                "Z_mse",
-                "R_mse",
-                "th_mse",
-                "phi_mse",
-            ]
-        ]
-
-        r_binned = np.digitize(df["R_mse"].values, self.r_bins, right=True)
-        th_binned = np.digitize(df["th_mse"].values, self.th_bins, right=True)
-        phi_binned = np.digitize(df["phi_mse"].values, self.phi_bins, right=True)
-
-        # B_mse_cart = [
-        #     [Bx, By, Bz] for Bx, By, Bz in
-        #               zip(df["Bx_mse"], df["By_mse"], df["Bz_mse"])
-        # ]
-
-        B_mse_cart = df[["Bx_mse", "By_mse", "Bz_mse"]].values
-
-        B_mse_sph = cart_to_sph_vf(
-            B_mse_cart,
-            df["th_mse"].values,
-            df["phi_mse"].values,
+    def bin_indices(self, frame):
+        """Return one-based (r, theta, phi) bins using the Grid boundary convention."""
+        return (
+            np.digitize(frame["R_mse"], self.r_bins, right=True),
+            np.digitize(frame["th_mse"], self.th_bins, right=True),
+            np.digitize(frame["phi_mse"], self.phi_bins, right=True),
         )
 
-        # df["Br_mse"] = [B_sph.A[0][0] for B_sph in B_mse_sph]
-        # df["Bth_mse"] = [B_sph.A[0][1] for B_sph in B_mse_sph]
-        # df["Bphi_mse"] = [B_sph.A[0][2] for B_sph in B_mse_sph]
+    def bin_frames(self, frames):
+        """Bin successive DataFrames, averaging and smoothing only after the last.
 
-        df["Br_mse"], df["Bth_mse"], df["Bphi_mse"] = B_mse_sph
-
-        df["r_bin"] = r_binned
-        df["th_bin"] = th_binned
-        df["phi_bin"] = phi_binned
-
-        df = df.drop(columns=["Bx_mse", "By_mse", "Bz_mse", "X_mse", "Y_mse", "Z_mse"])
-
-        # Average measurements in each cell and keep cartesian values for cone plots.
-        grouped_measurements = df.groupby(["r_bin", "th_bin", "phi_bin"], sort=False)
+        Keep individual spherical measurements as required by Cell.B_average.
+        Chunking avoids holding the entire input table and its group index in RAM.
+        """
+        self._clear_binned_products()
+        samples = {}
+        for frame in frames:
+            frame = frame.dropna(subset=["R_mse"])
+            if frame.empty:
+                continue
+            components = np.asarray(
+                cart_to_sph_vf(
+                    frame[["Bx_mse", "By_mse", "Bz_mse"]].to_numpy(),
+                    frame["th_mse"].to_numpy(),
+                    frame["phi_mse"].to_numpy(),
+                )
+            )
+            groups = frame.groupby(list(self.bin_indices(frame)), sort=False)
+            for key, positions in groups.indices.items():
+                samples.setdefault(key, []).append(components[:, positions])
 
         for cell in self.cells:
-            cell.B_mse_sph = _nan_field_components()
-            bin_key = (cell.r_bin, cell.th_bin, cell.phi_bin)
-
-            if bin_key in grouped_measurements.groups:
-                df_data_in_bin = grouped_measurements.get_group(bin_key)
-                cell.B_mse_sph[0] = df_data_in_bin["Br_mse"].values
-                cell.B_mse_sph[1] = df_data_in_bin["Bth_mse"].values
-                cell.B_mse_sph[2] = df_data_in_bin["Bphi_mse"].values
-
+            blocks = samples.pop((cell.r_bin, cell.th_bin, cell.phi_bin), [])
+            if blocks:
+                cell.B_mse_sph = list(np.concatenate(blocks, axis=1))
                 cell.n_measurements = len(cell.B_mse_sph[0])
             else:
+                cell.B_mse_sph = _nan_field_components()
                 cell.n_measurements = np.nan
 
             cell.B_average()
@@ -1540,8 +1535,6 @@ class Grid:
             self.Y_cells.append(cell.Y)
             self.Z_cells.append(cell.Z)
 
-        del df
-
         self._populate_binned_products_from_cells()
         self._populate_cartesian_vector("B")
 
@@ -1549,13 +1542,13 @@ class Grid:
 
         return self
 
-    def save_grid(self, directory="."):
+    def save_grid(self, directory=".", *, keep_measurements=False):
         """Serialize this grid to a pickle file and return the output path.
 
         .. deprecated::
             Use :meth:`save` instead. This method is kept for backward compatibility.
         """
-        return self.save(directory=directory)
+        return self.save(directory=directory, keep_measurements=keep_measurements)
 
     def calculate_JdotE(self, E_cart=(0.0, 0.0, 400e3 * 3e-9)):
         """

@@ -138,20 +138,15 @@ def load_data(
     )
 
     if aberration is not None:
-        df["X_aber"], df["Y_aber"], df["Z_aber"] = np.array(
-            np.dot(
-                Rot(np.deg2rad(aberration), axis="z"),
-                np.array([df["X"], df["Y"], df["Z"]]),
-            ),
-        )
-        df["Bx_aber"], df["By_aber"], df["Bz_aber"] = np.array(
-            np.dot(
-                Rot(np.deg2rad(aberration), axis="z"),
-                np.array([df["Bx"], df["By"], df["Bz"]]),
-            ),
-        )
-
+        apply_aberration(df, aberration)
     return df, df_orbits
+
+
+def apply_aberration(df, degrees):
+    """Keep the original MSO vectors and add the two aberration-corrected vectors."""
+    rotation = Rot(np.deg2rad(degrees), axis="z")
+    for columns in (["X", "Y", "Z"], ["Bx", "By", "Bz"]):
+        df[[c + "_aber" for c in columns]] = (rotation @ df[columns].to_numpy().T).T
 
 
 def find_cross_idx(df):
@@ -355,79 +350,43 @@ def clock_angles(
 
     df, idx_ms2sw, idx_sw2ms = crossings(df=df, bow_shock_pars=bow_shock_pars)
 
-    remove = []
+    return assign_clock_angles(df, df_orbits, smooth_factor, idx_ms2sw, idx_sw2ms)
 
-    if not bool(idx_sw2ms) and not bool(idx_ms2sw):
-        if df["loc"].values[0] == 0:
-            print("No data outside of the magnetosheath.")
-        elif df["loc"].values[0] == 1:
-            print("MAVEN has only been in the solar wind during the selected timespan.")
-            idx_ms2sw.append(df.index[0])
-            idx_sw2ms.append(df.index[-1])
-    elif (not bool(idx_sw2ms)) and (bool(idx_ms2sw)):
-        print("not sw to ms cross")
-        idx_sw2ms.append(df.index[-1])
-    elif (bool(idx_sw2ms)) and (not bool(idx_ms2sw)):
-        print("not ms to sw cross")
-        idx_ms2sw.append(df.index[0])
-    elif idx_sw2ms[0] < idx_ms2sw[0]:
-        idx_ms2sw.insert(0, df.index[0])
 
-    if len(idx_sw2ms) > len(idx_ms2sw):
-        idx_ms2sw.append(df.index[-1])
-    elif len(idx_sw2ms) < len(idx_ms2sw):
-        idx_sw2ms.append(df.index[-1])
+def assign_clock_angles(df, df_orbits, smooth_factor, idx_ms2sw, idx_sw2ms):
+    """Assign angles to a classified time series with known crossing labels."""
+    outbound, inbound = list(idx_ms2sw), list(idx_sw2ms)
+    if df["loc"].iat[0] == 1:
+        outbound.insert(0, df.index[0])
+    if df["loc"].iat[-1] == 1:
+        inbound.append(df.index[-1])
 
-    # orbit_id = (df_orbits['PERIAPSIS_ET'] < df.loc[idx_ms2sw[0], 'time']).idxmax()
-
+    periapsis = df_orbits["PERIAPSIS_ET"].to_numpy()
+    suffix = "_aber" if "Bx_aber" in df else ""
     df["clock_angle"] = np.nan
+    rejected = []
+    for i, (start, end) in enumerate(zip(outbound, inbound, strict=True)):
+        # A usable solar-wind interval must lie between successive periapses.
+        orbit = np.searchsorted(periapsis, df.at[start, "time"], side="right")
+        if orbit == 0 or orbit == len(periapsis):
+            raise ValueError("Orbit table does not bracket the MAG interval")
+        if df.at[end, "time"] > periapsis[orbit]:
+            rejected.append([end, start])
+            continue
 
-    if "Bx_aber" in df.columns:
-        subsc = "_aber"
-    else:
-        subsc = ""
+        by = median_filter(df.loc[start:end, "By" + suffix].values, smooth_factor)
+        bz = median_filter(df.loc[start:end, "Bz" + suffix].values, smooth_factor)
+        angles = np.arctan2(bz, by)
+        df.loc[start:end, "clock_angle"] = angles
 
-    for i, j in zip(range(len(idx_sw2ms)), range(len(idx_ms2sw))):
-        inx_I = idx_sw2ms[i]
-        inx_J = idx_ms2sw[j]
+        # Carry the upstream median inside the shock only for a short enough gap.
+        if i + 1 < len(outbound):
+            following = outbound[i + 1]
+            duration = abs(df.at[following, "time"] - df.at[end, "time"])
+            if duration <= periapsis[orbit] - periapsis[orbit - 1]:
+                df.loc[end:following, "clock_angle"] = np.median(angles)
 
-        orbit_id = (
-            min(
-                df_orbits.loc[(df_orbits["PERIAPSIS_ET"] > df.loc[inx_J, "time"])].index
-            )
-            - 1
-        )
-
-        orbit_start = df_orbits.loc[orbit_id, "PERIAPSIS_ET"]
-        orbit_end = df_orbits.loc[orbit_id + 1, "PERIAPSIS_ET"]
-
-        if (df.loc[inx_J, "time"] >= orbit_start) and (
-            df.loc[inx_I, "time"] <= orbit_end
-        ):
-            Bz_sw = median_filter(
-                df.loc[inx_J:inx_I, "Bz" + subsc].values, smooth_factor
-            )
-            By_sw = median_filter(
-                df.loc[inx_J:inx_I, "By" + subsc].values, smooth_factor
-            )
-
-            if inx_J != idx_ms2sw[-1]:
-                df.loc[inx_J:inx_I, "clock_angle"] = np.arctan2(Bz_sw, By_sw)
-                K = idx_ms2sw[j + 1]
-                if abs(df.loc[K, "time"] - df.loc[inx_I, "time"]) <= (
-                    orbit_end - orbit_start
-                ):
-                    df.loc[inx_I:K, "clock_angle"] = np.median(np.arctan2(Bz_sw, By_sw))
-
-            else:
-                df.loc[inx_J:inx_I, "clock_angle"] = np.arctan2(Bz_sw, By_sw)
-
-                break
-
-        else:
-            remove.append([inx_I, inx_J])
-
-    return df, remove
+    return df, rejected
 
 
 def rotation_to_mse(df, remove=None):
@@ -438,39 +397,23 @@ def rotation_to_mse(df, remove=None):
     else:
         subsc = ""
 
-    Rot_t = np.array([Rot(-th, axis="x") for th in df["clock_angle"].values])
-    B_mso = np.array(
-        [df["Bx" + subsc].values, df["By" + subsc].values, df["Bz" + subsc].values],
-    )
-    B_mse = np.zeros(shape=B_mso.shape) * np.nan
+    # Apply R_x(-clock_angle) without materialising a matrix for every sample.
+    angle = df["clock_angle"].to_numpy()
+    cosine, sine = np.cos(angle), np.sin(angle)
 
-    pos_mso = np.array(
-        [df["X" + subsc].values, df["Y" + subsc].values, df["Z" + subsc].values],
-    )
-    pos_mse = np.zeros(shape=pos_mso.shape) * np.nan
+    def rotate(columns):
+        x, y, z = (df[c + subsc].to_numpy(dtype=float) for c in columns)
+        return x.copy(), cosine * y + sine * z, cosine * z - sine * y
 
-    if remove is None:
-        B_mse = np.array(np.einsum("kji,ik->jk", Rot_t, B_mso))
-        pos_mse = np.array(np.einsum("kji,ik->jk", Rot_t, pos_mso))
-
-    else:
-        B_mse = np.array(np.einsum("kji,ik->jk", Rot_t, B_mso))
-        pos_mse = np.array(np.einsum("kji,ik->jk", Rot_t, pos_mso))
-
-        for pair_rem in remove:
-            i_rem = pair_rem[0]
-            j_rem = pair_rem[1]
-            B_mse[:, j_rem:i_rem] = np.nan
-            pos_mse[:, j_rem:i_rem] = np.nan
-
-    bx_mse = B_mse[0]
-    by_mse = B_mse[1]
-    bz_mse = B_mse[2]
-    x_mse = pos_mse[0]
-    y_mse = pos_mse[1]
-    z_mse = pos_mse[2]
-
-    return bx_mse, by_mse, bz_mse, x_mse, y_mse, z_mse
+    components = rotate(("Bx", "By", "Bz")) + rotate(("X", "Y", "Z"))
+    if remove is not None:
+        # Clock-angle exclusions are DataFrame labels, even on a filtered frame.
+        for end_label, start_label in remove:
+            start = df.index.get_loc(start_label)
+            end = df.index.get_loc(end_label)
+            for values in components:
+                values[start:end] = np.nan
+    return components
 
 
 def rotated_to_mse(

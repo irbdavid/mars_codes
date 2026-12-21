@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+import pickle
+
 import numpy as np
+import pandas as pd
 import pytest
 
 from mars_currents.grid import (
@@ -543,6 +546,66 @@ def test_save_and_reload_grid_round_trip(tmp_path, small_grid_dict):
     assert loaded.name == grid.name
     assert len(loaded.cells) == len(grid.cells)
     assert np.allclose(loaded.r, grid.r)
+
+
+def test_bin_frames_pools_measurements_and_replaces_compact_grid_data(
+    tmp_path, small_grid_dict
+):
+    grid = Grid(**small_grid_dict)
+    cell = grid.cells[0]
+    r_hat = np.array(sph_to_cart(1.0, cell.th_c, cell.phi_c))
+    frame = pd.DataFrame(
+        np.array([1.0, 3.0, 5.0, 7.0, 100.0])[:, None] * r_hat,
+        columns=["Bx_mse", "By_mse", "Bz_mse"],
+        index=[12, 21, 21, 38, 45],
+    ).assign(R_mse=[cell.r_c] * 4 + [np.nan], th_mse=cell.th_c, phi_mse=cell.phi_c)
+    index = (cell.phi_idx, cell.th_idx, cell.r_idx)
+
+    grid.bin_frames([frame.iloc[:1], frame.iloc[1:]])
+
+    # Uneven chunks must contribute by sample count. The invalid radius drops out.
+    np.testing.assert_allclose(cell.B_mse_sph[0], [1.0, 3.0, 5.0, 7.0])
+    assert grid.measurement_counts[index] == 4
+    assert grid.Br[index] == pytest.approx(4.0)
+    assert grid.sigma_Br[index] == pytest.approx(np.sqrt(5.0 / 3.0))
+
+    reloaded = Grid.from_file(grid.save(tmp_path))
+    reloaded.bin_frames([frame.iloc[2:4]])
+    assert reloaded.measurement_counts[index] == 2
+    assert reloaded.Br[index] == pytest.approx(6.0)
+    assert reloaded.sigma_Br[index] == pytest.approx(1.0)
+
+
+@pytest.mark.parametrize("save", [Grid.save, Grid.save_grid, save_grid])
+def test_optional_cell_measurements(tmp_path, small_grid_dict, save):
+    grid = Grid(**small_grid_dict)
+    cell = grid.cells[0]
+    samples = [np.array([1.0, 3.0]) + i for i in range(3)]
+    cell.B_mse_sph = samples
+    cell.n_measurements = 2
+    cell.B_average()
+    grid.grid_to_dict()  # A cached serialization must not leak the samples.
+
+    path = save(grid, tmp_path)
+    with path.open("rb") as stream:
+        saved = pickle.load(stream)
+    assert "save_dict" not in saved
+    assert all("B_mse_sph" not in c for c in saved["cells_dict"].values())
+    compact = Grid.from_file(path)
+    restored = compact.cells[0]
+    assert restored.B_mse_sph is None
+    assert restored.n_measurements == 2
+    assert restored.B_mse_mean == cell.B_mse_mean
+    assert restored.sigma_Br == cell.sigma_Br == 1.0
+    with pytest.raises(ValueError, match="unavailable"):
+        restored.B_average()
+    with pytest.raises(ValueError, match="unavailable"):
+        save(compact, tmp_path, keep_measurements=True)
+
+    assert cell.B_mse_sph is samples
+    full = Grid.from_file(save(grid, tmp_path, keep_measurements=True))
+    np.testing.assert_array_equal(full.cells[0].B_mse_sph, samples)
+    assert Grid.from_file(save(full, tmp_path)).cells[0].B_mse_sph is None
 
 
 def test_loading_legacy_grid_regenerates_missing_cartesian_components(

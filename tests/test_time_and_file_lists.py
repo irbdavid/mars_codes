@@ -39,3 +39,28 @@ def test_swia_file_names_span_multiple_days():
         'mvn_swi_l2_onboardsvymom_20200101_v**_r**',
         'mvn_swi_l2_onboardsvymom_20200102_v**_r**',
     ]
+
+
+def test_mag_paths_choose_latest_revision_across_new_year(tmp_path):
+    december = tmp_path / "2020" / "12"
+    january = tmp_path / "2021" / "01"
+    december.mkdir(parents=True)
+    january.mkdir(parents=True)
+    leap_day = december / "mvn_mag_l2_2020366ss1s_20201231_v01_r01.sts"
+    latest = january / "mvn_mag_l2_2021001ss1s_20210101_v02_r02.sts"
+    for path in (
+        latest,
+        january / "mvn_mag_l2_2021001ss1s_20210101_v02_r01.sts",
+        january / "mvn_mag_l2_2021001ss1s_20210101_v01_r99.sts",
+        leap_day,
+    ):
+        path.touch()
+
+    paths, missing = mag_files.create_paths(
+        "2020-12-31T00:00:00",
+        "2021-01-02T00:00:00",
+        "ss", "1s", tmp_path, verbose=False,
+    )
+
+    assert paths == [str(leap_day), str(latest)]
+    assert missing == [str(january / "mvn_mag_l2_2021002ss1s_20210102_v**_r**.sts")]

@@ -76,3 +76,59 @@ def test_rotated_to_mse_accepts_precomputed_clock_angles():
     assert np.allclose(processed["Bx_mse"], [1.0, 2.0])
     assert np.allclose(processed["R_mse"], [1.0, 2.0])
     assert list(magnetosphere.index) == [0]
+
+
+@pytest.mark.parametrize("index", [[0, 1, 2, 3], [10, 20, 40, 50]])
+def test_rejected_crossing_labels_mask_same_samples_on_filtered_frames(index):
+    df = pd.DataFrame(
+        {name: [1.0, 2.0, 3.0, 4.0] for name in ("X", "Y", "Z", "Bx", "By", "Bz")},
+        index=index,
+    )
+    df["clock_angle"] = 0.0
+    components = mse_processing.rotation_to_mse(df, remove=[[index[3], index[1]]])
+    for component in components:
+        np.testing.assert_allclose(component, [1.0, np.nan, np.nan, 4.0])
+
+
+@pytest.mark.parametrize(
+    "following, expected_inside",
+    [(25.0, np.pi / 2), (25.5, np.nan)],
+)
+def test_clock_angle_carry_respects_orbit_period(following, expected_inside):
+    # The first inbound crossing is at ET 5, in a 20-second orbit.
+    # There is another complete upstream interval after the gap.
+    frame = pd.DataFrame(
+        {
+            "time": [1.0, 3.0, 5.0, 12.0, following, 27.0, 29.0],
+            "loc": [1, 1, 0, 0, 1, 1, 0],
+            "By": 1.0,
+            "Bz": 0.0,
+            "Bx_aber": 0.0,
+            "By_aber": 0.0,
+            "Bz_aber": 1.0,
+        },
+        index=[10, 20, 40, 50, 70, 90, 100],
+    )
+    orbits = pd.DataFrame({"PERIAPSIS_ET": [0.0, 20.0, 40.0]})
+    result, rejected = mse_processing.assign_clock_angles(
+        frame, orbits, 3, *mse_processing.find_cross_idx(frame)
+    )
+
+    assert rejected == []
+    assert result.loc[10, "clock_angle"] == pytest.approx(np.pi / 2)
+    np.testing.assert_allclose(result.loc[50, "clock_angle"], expected_inside)
+    assert result.loc[70, "clock_angle"] == pytest.approx(np.pi / 2)
+
+
+def test_upstream_pass_spanning_periapsis_is_rejected():
+    frame = pd.DataFrame(
+        {"time": [8.0, 11.0, 13.0], "loc": [1, 1, 0], "By": 0.0, "Bz": 1.0},
+        index=[10, 20, 40],
+    )
+    orbits = pd.DataFrame({"PERIAPSIS_ET": [0.0, 10.0, 20.0]})
+    result, rejected = mse_processing.assign_clock_angles(
+        frame, orbits, 1, *mse_processing.find_cross_idx(frame)
+    )
+
+    assert rejected == [[40, 10]]
+    assert result.clock_angle.isna().all()

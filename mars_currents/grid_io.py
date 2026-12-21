@@ -51,7 +51,7 @@ def load_grid(grid_dict=None, load_from_file=False, file_path=None, data=None):
         return Grid.from_dict(grid_dict)
 
 
-def save_grid(grid, directory="."):
+def save_grid(grid, directory=".", *, keep_measurements=False):
     """Serialize a grid to a pickle file and return the output path.
 
     Parameters
@@ -60,6 +60,8 @@ def save_grid(grid, directory="."):
         Grid instance to save.
     directory : str or pathlib.Path, default='.'
         Directory where the pickle file should be written.
+    keep_measurements : bool, optional
+        Save individual measurements in addition to the cell statistics.
 
     Returns
     -------
@@ -67,4 +69,4 @@ def save_grid(grid, directory="."):
         Path to the saved pickle file.
     """
 
-    return grid.save(directory=directory)
+    return grid.save(directory=directory, keep_measurements=keep_measurements)

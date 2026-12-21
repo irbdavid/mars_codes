@@ -174,7 +174,9 @@ class Cell:
             current_info = f"\n  Currents: Jr={self.Jr:.3e}, "
             current_info += f"Jth={self.Jth:.3e}, Jphi={self.Jphi:.3e}"
 
-        if hasattr(self, "B_mse_sph") and len(self.B_mse_sph[0]) > 0:
+        if hasattr(self, "n_measurements") and np.isfinite(self.n_measurements):
+            data_count = f"\n  Data points: {self.n_measurements}"
+        elif self.B_mse_sph is not None and len(self.B_mse_sph[0]) > 0:
             data_count = f"\n  Data points: {len(self.B_mse_sph[0])}"
 
         return (
@@ -228,6 +230,10 @@ class Cell:
     def B_average(self):
         """Store mean magnetic-field components and their standard errors."""
 
+        if self.B_mse_sph is None:
+            raise ValueError(
+                "Individual measurements are unavailable. Use the saved statistics or rebin."
+            )
         self.B_mse_mean = self.average(self.B_mse_sph)
         self.sigma_Br = self.sigma(self.B_mse_sph[0])
         self.sigma_Bth = self.sigma(self.B_mse_sph[1])

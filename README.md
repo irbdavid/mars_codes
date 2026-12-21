@@ -48,6 +48,12 @@ data; raw-data preparation also requires SPICE kernels. Set
 `MARS_CURRENTS_DATA_ROOT` to your data directory before running them, and check
 the filenames in your chosen example.
 
+By default, `grid.save(directory)` keeps cell counts, means, uncertainties and
+derived fields, and omits the individual magnetic measurements. Use
+`grid.save(directory, keep_measurements=True)` after binning to retain them.
+Saving leaves the in-memory Grid unchanged. In a reloaded compact Grid,
+`cell.B_mse_sph` is `None`. Rebin the source data to recover individual vectors.
+
 For paper-specific workflows, see [paper/README.md](paper/README.md).
 For field-aligned currents, tests, and notebook setup, see the
 [appendix below](#appendix).
