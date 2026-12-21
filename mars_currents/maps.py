@@ -45,8 +45,8 @@ DEFAULT_BOUNDARY_PARAMETERS = {
 MARS_RADIUS_KM = 3396.19
 
 
-def _radial_bin_lower_radius(grid, ir):
-    """Return the lower radial-bin boundary in Mars radii."""
+def _radial_bin_bounds(grid, ir):
+    """Return both radial-bin boundaries in Mars radii."""
     radius = float(grid.r[ir])
     if hasattr(grid, "dr"):
         half_width = float(grid.dr) / 2
@@ -55,17 +55,19 @@ def _radial_bin_lower_radius(grid, ir):
         half_width = np.min(np.abs(neighbours - radius)) / 2
     else:
         half_width = 0
-    return radius - half_width
+    return radius - half_width, radius + half_width
 
 
 def _radial_bin_annotation(grid, ir):
-    """Format the lower radial-bin boundary as altitude and Mars radii."""
-    lower_radius = _radial_bin_lower_radius(grid, ir)
-    lower_altitude = int(np.rint((lower_radius - 1) * MARS_RADIUS_KM))
+    """Format the shell range as altitude and Mars radii."""
+    lower_radius, upper_radius = _radial_bin_bounds(grid, ir)
+    radius_km = getattr(grid, "radius_km", MARS_RADIUS_KM)
+    lower_altitude = round((lower_radius - 1) * radius_km)
+    upper_altitude = round((upper_radius - 1) * radius_km)
     return (
-        rf"$h_{{\rm min}}={lower_altitude}\,\mathrm{{km}}$"
+        rf"$h = {lower_altitude}\; - \;{upper_altitude}\,\mathrm{{km}}$"
         "\n"
-        rf"$r_{{\rm min}}={lower_radius:.2f}\,R_{{M}}$"
+        rf"$r = {lower_radius:.3f}\; - \;{upper_radius:.3f}\,R_{{M}}$"
     )
 
 
@@ -264,7 +266,7 @@ def mollweide_maps(
 
     for e_ir, ir in enumerate(inx):
         sliced_maps = [grid_map[:, :, ir] for grid_map in grid_maps]
-        colorbar_pad = 0.32
+        colorbar_pad = 0.74 if e_ir == len(inx) - 1 else 0.32
 
         for i in range(3):
             vmin, vmax = component_limits[e_ir, i]
@@ -370,6 +372,8 @@ def mollweide_maps(
             va="top",
             fontsize=fts * 0.8,
         )
+        if e_ir == len(inx) - 1:
+            ax[e_ir, 0].xaxis.labelpad += 1.8 * fts
         dist = format(grid.r[ir], ".2f")
 
     ax[0, 1].annotate(
@@ -525,6 +529,8 @@ def mollweide_comparison_maps(
             va="top",
             fontsize=fts * 0.8,
         )
+        if row == len(r_values) - 1:
+            ax[row, 0].xaxis.labelpad += 1.8 * fts
 
     if cb_label is None:
         cb_label = next(
@@ -540,7 +546,7 @@ def mollweide_comparison_maps(
             cb_label,
             fts,
             width_fraction=0.6,
-            pad_inches=0.32,
+            pad_inches=0.74 if ax[-1, 0] in np.asarray(axes).flat else 0.32,
         )
 
     if norm is not None or cb_lim is not None or color_scale == "all":

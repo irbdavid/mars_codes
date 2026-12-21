@@ -278,6 +278,22 @@ def plot_profile(
     for a in ax.flat:
         a.set_xlim(1.0, 2.5)
 
+    if place == "Dayside":
+        # Both datasets and all three sectors contribute to each shared y-axis.
+        # The shaded intervals can extend beyond the visible limits.
+        for axes in ax:
+            left, right = axes[0].get_xlim()
+            currents = []
+            for axis in axes:
+                for line in axis.lines:
+                    radius, current = line.get_data()
+                    visible = (radius >= left) & (radius <= right)
+                    currents.extend(current[visible & np.isfinite(current)])
+            if currents:
+                low, high = min(currents), max(currents)
+                margin = 0.05 * ((high - low) or abs(high) or 1.0)
+                axes[0].set_ylim(low - margin, high + margin)
+
     plt.savefig(
         cfg.PLOTS / (global_prefix + f"tail_currents_{place.lower()}.pdf"),
         **savefig_kwargs,

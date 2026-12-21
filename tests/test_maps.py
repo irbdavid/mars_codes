@@ -176,6 +176,7 @@ def test_mollweide_comparison_maps_uses_one_grid_per_column():
     low = _minimal_mollweide_grid()
     high = _minimal_mollweide_grid()
     low.dr = high.dr = 1.0
+    low.radius_km = high.radius_km = 1000.0
     low.Bsmr = np.full_like(low.Bsmr, 1.0)
     high.Bsmr = np.full_like(high.Bsmr, 4.0)
     norm = matplotlib.colors.Normalize(-5, 5)
@@ -205,11 +206,13 @@ def test_mollweide_comparison_maps_uses_one_grid_per_column():
         radial_note = next(
             text.get_text()
             for text in axes[0, 0].texts
-            if text.get_text().startswith("$h_")
+            if text.get_text().startswith("$h =")
         )
-        assert "\n" in radial_note
-        assert "$r_{\\rm min}=" in radial_note
-        assert "R_{M}$" in radial_note
+        assert radial_note == (
+            r"$h = -500\; - \;500\,\mathrm{km}$"
+            "\n"
+            r"$r = 0.500\; - \;1.500\,R_{M}$"
+        )
         panel_labels = [
             [text.get_text() for text in axis.texts if text.get_text()[:1].isalpha()][0]
             for axis in axes.flat
