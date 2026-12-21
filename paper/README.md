@@ -95,6 +95,10 @@ builder in a fresh run directory. This uses 50 km shells for every population,
 preserves the original inner edge and rounds the outer edge to the nearest
 whole shell.
 
+Use `--radial-spacing-km 75 --inner-altitude-km 125` to place the shell edges
+at 125, 200, 275 km and so on through 6,650 km. Altitudes are measured above
+the Grid's 3,396 km reference radius.
+
 ## What enters each Grid?
 
 1. **Sample the MAG record.** The default dates are 2014-10-11 through

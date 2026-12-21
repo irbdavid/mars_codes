@@ -31,16 +31,21 @@ PRESSURES = ("low_pdyn", "intermediate_pdyn", "high_pdyn")
 POPULATIONS = ("all", "NH", *PRESSURES)
 
 
-def radial_geometry(radial_spacing_km):
-    """Keep the original inner edge and use the nearest whole number of shells."""
-    if radial_spacing_km is None:
+def radial_geometry(radial_spacing_km, inner_altitude_km=None):
+    """Set the inner edge and use whole shells up to the nearest outer edge."""
+    if radial_spacing_km is None and inner_altitude_km is None:
         return GEOMETRY
-    if not np.isfinite(radial_spacing_km) or radial_spacing_km <= 0:
-        raise ValueError("Radial spacing must be finite and positive")
-    dr = radial_spacing_km / GEOMETRY["radius_km"]
     old_dr = GEOMETRY["dr"]
+    radius_km = GEOMETRY["radius_km"]
+    dr = old_dr if radial_spacing_km is None else radial_spacing_km / radius_km
+    if not np.isfinite(dr) or dr <= 0:
+        raise ValueError("Radial spacing must be finite and positive")
     first, limit = GEOMETRY["r_lim"]
     inner_edge = first - old_dr / 2
+    if inner_altitude_km is not None:
+        if not np.isfinite(inner_altitude_km) or inner_altitude_km < 0:
+            raise ValueError("Inner altitude must be finite and nonnegative")
+        inner_edge = 1 + inner_altitude_km / radius_km
     outer_edge = np.arange(first, limit + old_dr, old_dr)[-1] + old_dr / 2
     shells = round((outer_edge - inner_edge) / dr)
     if shells < 3:
@@ -204,10 +209,12 @@ def selected_frames(blocks, name):
             yield pd.DataFrame(block["vectors"][block[name]], columns=MSE)
 
 
-def build(run, workers=1, sample_stride=1, radial_spacing_km=None):
+def build(
+    run, workers=1, sample_stride=1, radial_spacing_km=None, inner_altitude_km=None
+):
     if workers < 1:
         raise ValueError("Choose at least one worker")
-    geometry = radial_geometry(radial_spacing_km)
+    geometry = radial_geometry(radial_spacing_km, inner_altitude_km)
     master = run / "master.csv"
     metadata = json.loads((run / "master.json").read_text())
     if sample_stride < 1:
@@ -272,6 +279,9 @@ def build(run, workers=1, sample_stride=1, radial_spacing_km=None):
                 file_name=f"grid_{name}",
             )
             record["shell_centres_rm"] = grid.r.tolist()
+            record["altitude_edges_km"] = (
+                (np.append(grid.r_bins, grid.r[-1] + grid.dr / 2) - 1) * grid.radius_km
+            ).tolist()
             grid.bin_frames(selected_frames(blocks, name))
             if not np.array_equal(np.nan_to_num(grid.measurement_counts), counts[name]):
                 raise ValueError(f"{name} binned counts differ from the selected rows")
@@ -310,5 +320,10 @@ if __name__ == "__main__":
         "--radial-spacing-km",
         type=float,
         help="Override the radial shell width in km for all five Grids",
+    )
+    parser.add_argument(
+        "--inner-altitude-km",
+        type=float,
+        help="Set the lower edge of the first shell above the reference radius in km",
     )
     build(**vars(parser.parse_args()))

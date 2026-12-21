@@ -143,6 +143,12 @@ def test_50_km_shells_preserve_the_inner_edge():
     assert (grid.dth_deg, grid.dphi_deg) == (10, 18)
 
 
+def test_75_km_shells_can_start_at_125_km_altitude():
+    grid = Grid(**grids.radial_geometry(75.0, inner_altitude_km=125.0))
+    edges = np.append(grid.r_bins, grid.r[-1] + grid.dr / 2)
+    np.testing.assert_allclose((edges - 1) * grid.radius_km, np.arange(125, 6651, 75))
+
+
 def test_long_stay_inside_shock_can_be_split_without_changing_angles():
     # One upstream pass at each end, with many orbits inside the shock.
     times = np.arange(120) * 5000
