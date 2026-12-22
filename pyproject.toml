@@ -78,6 +78,8 @@ include = ["mars_currents*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# The paper scripts live in the checkout and are not installed with the library.
+pythonpath = ["."]
 filterwarnings = [
     "ignore::RuntimeWarning",
 ]
