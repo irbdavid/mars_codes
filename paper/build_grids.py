@@ -29,6 +29,9 @@ GEOMETRY = dict(
 )
 PRESSURES = ("low_pdyn", "intermediate_pdyn", "high_pdyn")
 POPULATIONS = ("all", "NH", *PRESSURES)
+DEFAULT_SAMPLE_STRIDE = 20
+DEFAULT_RADIAL_SPACING_KM = 75.0
+DEFAULT_INNER_ALTITUDE_KM = 125.0
 
 
 def radial_geometry(radial_spacing_km, inner_altitude_km=None):
@@ -210,7 +213,11 @@ def selected_frames(blocks, name):
 
 
 def build(
-    run, workers=1, sample_stride=1, radial_spacing_km=None, inner_altitude_km=None
+    run,
+    workers=1,
+    sample_stride=DEFAULT_SAMPLE_STRIDE,
+    radial_spacing_km=DEFAULT_RADIAL_SPACING_KM,
+    inner_altitude_km=DEFAULT_INNER_ALTITUDE_KM,
 ):
     if workers < 1:
         raise ValueError("Choose at least one worker")
@@ -300,7 +307,9 @@ def build(
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.ArgumentDefaultsHelpFormatter
+    )
     parser.add_argument(
         "--run",
         type=Path,
@@ -313,17 +322,19 @@ if __name__ == "__main__":
     parser.add_argument(
         "--sample-stride",
         type=int,
-        default=1,
+        default=DEFAULT_SAMPLE_STRIDE,
         help="Keep every Nth original daily record after rotation of a 1 Hz master",
     )
     parser.add_argument(
         "--radial-spacing-km",
         type=float,
+        default=DEFAULT_RADIAL_SPACING_KM,
         help="Override the radial shell width in km for all five Grids",
     )
     parser.add_argument(
         "--inner-altitude-km",
         type=float,
+        default=DEFAULT_INNER_ALTITUDE_KM,
         help="Set the lower edge of the first shell above the reference radius in km",
     )
     build(**vars(parser.parse_args()))

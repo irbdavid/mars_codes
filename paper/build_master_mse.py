@@ -22,6 +22,7 @@ else:  # Running the file directly from an editor
 
 START = date(2014, 10, 11)
 END = date(2020, 8, 14)  # inclusive UTC day
+DEFAULT_STRIDE = 1
 RADIUS_KM = 3396.0
 ABERRATION_DEG = 4
 RAW = ["time", "Bx", "By", "Bz", "X", "Y", "Z"]
@@ -153,7 +154,9 @@ def ordered_parts(passes, orbits, window, workers, kernel, directory):
             yield jobs.popleft().result()
 
 
-def build(run, start=START, end=END, stride=15, median_seconds=300, workers=1):
+def build(
+    run, start=START, end=END, stride=DEFAULT_STRIDE, median_seconds=300, workers=1
+):
     if workers < 1:
         raise ValueError("Choose at least one worker")
     if start > end or stride < 1 or median_seconds < stride:
@@ -245,7 +248,7 @@ if __name__ == "__main__":
     parser.add_argument(
         "--stride",
         type=int,
-        default=15,
+        default=DEFAULT_STRIDE,
         help="Keep every Nth record per day, 1 for native cadence",
     )
     parser.add_argument("--median-seconds", type=int, default=300)

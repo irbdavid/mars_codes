@@ -15,6 +15,6 @@ PLOTS = Path(os.getenv("MARS_CURRENTS_PLOTS", DATA_ROOT)).expanduser()
 
 # A run contains one MSE master and the five Grids derived from it.
 PAPER_RUN = Path(
-    os.getenv("MARS_CURRENTS_PAPER_RUN", DATA / "paper_grids")
+    os.getenv("MARS_CURRENTS_PAPER_RUN", DATA / "paper_grids_n20_75km_from125")
 ).expanduser()
 PAPER_GRIDS = PAPER_RUN / "grids"

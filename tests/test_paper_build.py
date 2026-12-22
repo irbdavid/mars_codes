@@ -103,7 +103,7 @@ def test_master_build_records_validity_and_keeps_source_rows(tmp_path, monkeypat
     monkeypatch.setattr(master.spice, "pxform", lambda *_: np.eye(3))
     run = tmp_path / "run"
 
-    master.build(run, start=day, end=day, stride=1, median_seconds=3)
+    master.build(run, start=day, end=day, median_seconds=3)
 
     csv = run / "master.csv"
     data = pd.read_csv(csv)
@@ -116,6 +116,7 @@ def test_master_build_records_validity_and_keeps_source_rows(tmp_path, monkeypat
     assert metadata["valid_mse"] == 3
     assert metadata["equal_time_steps"] == 1
     assert metadata["median_samples"] == 3
+    assert metadata["stride"] == 1
     assert metadata["master_sha256"] == sha256(csv)
     assert metadata["files"] == [
         {"file_id": 0, "path": str(sts), "sha256": sha256(sts), "sampled": 5}
@@ -254,14 +255,15 @@ def test_five_grids_share_one_master(tmp_path, monkeypatch):
     )
     (tmp_path / "master.json").write_text(json.dumps(metadata))
     with pytest.raises(ValueError, match="stride-1 master"):
-        grids.build(tmp_path, sample_stride=20)
+        grids.build(tmp_path)
     with pytest.raises(ValueError, match="positive sample stride"):
         grids.build(tmp_path, sample_stride=0)
     csv.write_text("changed")
     with pytest.raises(ValueError, match="checksum"):
-        grids.build(tmp_path)
+        grids.build(tmp_path, sample_stride=1)
     frame.to_csv(csv, index=False)
-    grids.build(tmp_path)
+    options = dict(sample_stride=1, radial_spacing_km=None, inner_altitude_km=None)
+    grids.build(tmp_path, **options)
     out = tmp_path / "grids"
     manifest = json.loads((out / "manifest.json").read_text())
     per_cell = dict(
@@ -290,7 +292,7 @@ def test_five_grids_share_one_master(tmp_path, monkeypatch):
     north = Grid.from_file(out / "grid_NH.pickle")
     np.testing.assert_allclose(split.Br, north.Br, equal_nan=True)
     with pytest.raises(FileExistsError):
-        grids.build(tmp_path)
+        grids.build(tmp_path, **options)
 
     # Interleaved records from different files retain their original phase.
     # Row 8 is selected by the stride but must still fail the domain cut.
