@@ -368,6 +368,7 @@ class Grid:
             "sigma_Jth",
             "sigma_Jphi",
             "divB_curlB",
+            "divB_curlB_raw",
             "divJ_magJ",
         ):
             setattr(self, attr, self._cell_scalar_array(attr))
@@ -569,6 +570,23 @@ class Grid:
         # Restore all additional attributes from dict (cells_dict, field arrays, etc.)
         grid._restore_from_dict(grid_dict)
         grid._ensure_smoothed_field_aliases()
+        # Older pickles could overwrite the cell fields with smoothed values
+        # while retaining the original bin means in the grid arrays.
+        if (
+            "Br_sm" in grid_dict
+            and "Bsmr" not in grid_dict
+            and all(
+                name in grid_dict
+                and name + "_sm" in grid_dict
+                and np.array_equal(
+                    grid._cell_scalar_array(name),
+                    grid_dict[name + "_sm"],
+                    equal_nan=True,
+                )
+                for name in ("Br", "Bth", "Bphi")
+            )
+        ):
+            grid.sync_cell_fields_from_grid()
         grid._refresh_cartesian_components()
 
         return grid
@@ -1110,6 +1128,9 @@ class Grid:
     def current_densities(self, smoothed=True):
         """Calculate current-density components and uncertainties for each cell.
 
+        ``divB_curlB`` uses the same field as the currents. The companion
+        ``divB_curlB_raw`` always uses the unsmoothed binned field.
+
         Parameters
         ----------
         smoothed : bool, default=True
@@ -1129,6 +1150,13 @@ class Grid:
             J = 1 / (self.radius_km * 1e3) * 1 / (mu0) * curlB
 
             cell.divB_curlB = abs(div(cell, field=field)) / np.linalg.norm(curlB)
+            if smoothed:
+                with np.errstate(divide="ignore", invalid="ignore"):
+                    cell.divB_curlB_raw = abs(div(cell, field="B")) / np.linalg.norm(
+                        curl(cell, field="B")
+                    )
+            else:
+                cell.divB_curlB_raw = cell.divB_curlB
 
             cell.Jr, cell.Jth, cell.Jphi = J[0], J[1], J[2]
 

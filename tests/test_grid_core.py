@@ -193,6 +193,23 @@ def test_sync_cell_fields_from_grid_feeds_current_densities():
     assert np.nanmax(np.abs(grid.Jth)) > 0.0
 
 
+def test_legacy_smoothed_cells_restore_raw_bin_means(small_grid_dict):
+    grid = Grid(**small_grid_dict)
+    for cell in grid.cells:
+        cell.Br, cell.Bth, cell.Bphi = 1.0, 2.0, 3.0
+    data = grid.to_dict()
+    for i, name in enumerate(("Br", "Bth", "Bphi"), start=1):
+        data[name] = np.full(grid.shape, 10.0 * i)
+        data[name + "_sm"] = np.full(grid.shape, float(i))
+
+    restored = Grid.from_dict(data)
+    for name in ("Br", "Bth", "Bphi"):
+        np.testing.assert_equal(restored._cell_scalar_array(name), data[name])
+        np.testing.assert_equal(
+            restored._cell_scalar_array("Bsm" + name[1:]), data[name + "_sm"]
+        )
+
+
 def test_current_densities_can_use_smoothed_bsm_fields():
     grid = Grid(
         dr=0.5,
@@ -210,9 +227,9 @@ def test_current_densities_can_use_smoothed_bsm_fields():
 
     for cell in grid.cells:
         idx = (cell.phi_idx, cell.th_idx, cell.r_idx)
-        cell.Br = 0.0
+        cell.Br = cell.r_c
         cell.Bth = 0.0
-        cell.Bphi = 0.0
+        cell.Bphi = 1.0
         cell.Bsmr = grid.Bsmr[idx]
         cell.Bsmth = grid.Bsmth[idx]
         cell.Bsmphi = grid.Bsmphi[idx]
@@ -227,6 +244,11 @@ def test_current_densities_can_use_smoothed_bsm_fields():
 
     assert grid.current_density_projection_field == "Bsm"
     assert np.nanmax(np.abs(grid.Jth)) > 0.0
+    raw = grid.divB_curlB_raw.copy()
+    assert not np.allclose(raw, grid.divB_curlB, equal_nan=True)
+    grid.current_densities(smoothed=False)
+    np.testing.assert_allclose(raw, grid.divB_curlB)
+    np.testing.assert_allclose(raw, grid.divB_curlB_raw)
 
 
 def _set_cell_vectors(grid, current, magnetic_field, smoothed_field=None):

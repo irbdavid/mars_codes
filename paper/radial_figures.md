@@ -62,3 +62,8 @@ component. Its PNG and PDF outputs include
   and lower rows. Our component distributions use spherical components.
   Percentages are relative to all finite entries, including tails outside
   the plotted range.
+
+To compare raw and smoothed divergence-to-curl ratios from existing Grids, run
+`uv run python -m paper.compare_divb GRID.pickle [GRID.pickle ...]`. The
+script uses each Grid's nearest native shells and writes the comparison PDFs
+and PNGs in a new directory beside the first input.

@@ -319,7 +319,7 @@ def mollweide_maps(
                 )
 
         if len(maps) == 4:
-            if maps[3] in ["divB_curlB"]:
+            if maps[3] in ("divB_curlB", "divB_curlB_raw"):
                 vmin = 0
                 vmax = 1
             elif "count" in maps[3].lower():
