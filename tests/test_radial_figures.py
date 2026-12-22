@@ -66,12 +66,9 @@ def test_horizontal_score_uses_both_directions_and_shared_cells():
 
 def test_ramstad_lines_and_outputs(tmp_path, monkeypatch):
     x = np.array([[[0.1, 0.5]]])
-    np.savez(
-        tmp_path / "smoothed-50.npz",
-        height=[500, 1200],
-        div_b=x * 1e-6,
-        component=x[..., None],
-    )
+    smoothed = {
+        50: dict(height=np.array([500, 1200]), div_b=x * 1e-6, component=x[..., None])
+    }
     lines = []
     from matplotlib.axes import Axes
 
@@ -82,7 +79,7 @@ def test_ramstad_lines_and_outputs(tmp_path, monkeypatch):
         return original(self, x, **kw)
 
     monkeypatch.setattr(Axes, "axvline", capture)
-    plot_ramstad(tmp_path, tmp_path)
+    plot_ramstad(smoothed, tmp_path)
     np.testing.assert_allclose(lines, [1.7e-7, 0.133, 7.3e-7, 0.264])
     for ext in ("pdf", "png"):
         assert (tmp_path / f"ramstad-comparison.{ext}").stat().st_size > 0

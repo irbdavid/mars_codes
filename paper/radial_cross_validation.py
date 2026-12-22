@@ -257,20 +257,7 @@ if __name__ == "__main__":
         action="store_true",
         help="Recompute shared coverage and errors for 25–150 km only.",
     )
-    parser.add_argument(
-        "--cached",
-        action="store_true",
-        help="Redraw the curves from cross-validation.csv in the supplied directory.",
-    )
     args = parser.parse_args()
-    if args.cached:
-        if args.exclude_finest:
-            parser.error("Changing shared coverage requires the paired Grids")
-        df = pd.read_csv(args.directory / "cross-validation.csv")
-        output = Path(tempfile.mkdtemp(prefix="curves-", dir=args.directory))
-        plot(df, output)
-        print(output)
-        raise SystemExit
     widths = WIDTHS[1:] if args.exclude_finest else WIDTHS
     prefix = (
         "cross-validation-25-to-150km-"

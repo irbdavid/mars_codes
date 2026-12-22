@@ -62,16 +62,3 @@ component. Its PNG and PDF outputs include
   and lower rows. Our component distributions use spherical components.
   Percentages are relative to all finite entries, including tails outside
   the plotted range.
-
-## Redraw from saved results
-
-Preserve cross-validation.csv and the raw-*.npz and smoothed-*.npz files.
-To plot without loading any Grids, supply their respective directories.
-
-```bash
-python -m paper.radial_cross_validation "$CURVE_DIR" --cached
-python -m paper.radial_histograms "$HISTOGRAM_DIR" --cached
-```
-
-The CSV fixes the original widths and coverage. Changing either or
-regenerating the current maps requires the paired Grids.

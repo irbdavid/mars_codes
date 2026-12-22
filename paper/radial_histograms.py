@@ -72,7 +72,8 @@ def diagnostics(grid, smoothed):
         )
 
 
-def calculate(directory, out):
+def calculate(directory):
+    results = {"raw": {}, "smoothed": {}}
     run = json.loads((directory / "run.json").read_text())
     if run["selection"]["invalid_vectors"]:
         raise ValueError("Pooled SEM requires complete measurements")
@@ -87,11 +88,11 @@ def calculate(directory, out):
         )
         h = (g.r - 1) * g.radius_km
         for smoothed, label in [(True, "smoothed"), (False, "raw")]:
-            data = diagnostics(g, smoothed)
-            np.savez_compressed(out / f"{label}-{w:g}.npz", height=h, width=w, **data)
+            results[label][w] = {"height": h, **diagnostics(g, smoothed)}
         print(w, flush=True)
         del g
         gc.collect()
+    return results
 
 
 METRICS = {
@@ -109,71 +110,65 @@ RANGES = {
 DISPLAY = (25, 50, 75, 150)
 
 
-def summarize(out, cache=None):
-    """Render native-cell distributions from saved diagnostics."""
-    cache = out if cache is None else cache
-    for field in ("raw", "smoothed"):
-        if not any((cache / f"{field}-{w}.npz").is_file() for w in DISPLAY):
-            raise ValueError(
-                f"No {field} diagnostics for the displayed widths {DISPLAY} in {cache}"
-            )
+def summarize(results, out):
+    """Render the distributions calculated from the paired Grids."""
+    if not any(w in results["smoothed"] for w in DISPLAY):
+        raise ValueError(f"Expected at least one of the displayed widths {DISPLAY}")
     rows = []
     for field in ("raw", "smoothed"):
         for region, (lo, hi) in RANGES.items():
             fig, axes = plt.subplots(2, 2, figsize=(11, 6.6))
-            for path in sorted(
-                cache.glob(field + "-*.npz"), key=lambda x: float(x.stem.split("-")[1])
-            ):
-                with np.load(path) as data:
-                    w = float(data["width"])
-                    take = (data["height"] >= lo) & (data["height"] < hi)
-                    for i, (key, (xlabel, limits)) in enumerate(METRICS.items()):
-                        values = data[key][:, :, take].ravel()
-                        x = values[np.isfinite(values)]
-                        edges = np.logspace(*limits, 61)
-                        counts = np.histogram(x, edges)[0]
-                        if not len(x):
-                            raise ValueError(f"No finite {key} for {region} in {path}")
-                        q1, med, q3 = np.percentile(x, [25, 50, 75])
-                        positive = x[x > 0]
-                        rows.append(
-                            dict(
-                                field=field,
-                                region=region,
-                                width_km=w,
-                                metric=key,
-                                n=len(x),
-                                total=len(values),
-                                q25=q1,
-                                median=med,
-                                median_signal_to_error=(
-                                    np.median(1 / positive)
-                                    if key in ("component", "vector") and positive.size
-                                    else np.nan
-                                ),
-                                q75=q3,
-                                below_one_pct=100 * np.mean(x < 1),
-                                outside_plot=len(x) - counts.sum(),
-                            )
+            for w, data in sorted(results[field].items()):
+                take = (data["height"] >= lo) & (data["height"] < hi)
+                for i, (key, (xlabel, limits)) in enumerate(METRICS.items()):
+                    values = data[key][:, :, take].ravel()
+                    x = values[np.isfinite(values)]
+                    edges = np.logspace(*limits, 61)
+                    counts = np.histogram(x, edges)[0]
+                    if not len(x):
+                        raise ValueError(
+                            f"No finite {key} for {region} at {w:g} km ({field})"
                         )
-                        if w not in DISPLAY:
-                            continue
-                        ax = axes.flat[i]
-                        ax.stairs(
-                            100 * counts / len(x),
-                            edges,
-                            label=f"{w:g} km",
-                            lw=1.6,
-                            color=("C0", "k", "C1", "C2")[DISPLAY.index(w)],
+                    q1, med, q3 = np.percentile(x, [25, 50, 75])
+                    positive = x[x > 0]
+                    rows.append(
+                        dict(
+                            field=field,
+                            region=region,
+                            width_km=w,
+                            metric=key,
+                            n=len(x),
+                            total=len(values),
+                            q25=q1,
+                            median=med,
+                            median_signal_to_error=(
+                                np.median(1 / positive)
+                                if key in ("component", "vector") and positive.size
+                                else np.nan
+                            ),
+                            q75=q3,
+                            below_one_pct=100 * np.mean(x < 1),
+                            outside_plot=len(x) - counts.sum(),
                         )
-                        ax.set_xscale("log")
-                        ax.set_xlim(edges[0], edges[-1])
-                        ax.set_xlabel(xlabel, fontsize=13)
-                        ax.set_ylabel(
-                            "Components [%]" if key == "component" else "Cells [%]",
-                            fontsize=12,
-                        )
-                        ax.set_title(f"{chr(97 + i)})", loc="left", fontsize=13)
+                    )
+                    if w not in DISPLAY:
+                        continue
+                    ax = axes.flat[i]
+                    ax.stairs(
+                        100 * counts / len(x),
+                        edges,
+                        label=f"{w:g} km",
+                        lw=1.6,
+                        color=("C0", "k", "C1", "C2")[DISPLAY.index(w)],
+                    )
+                    ax.set_xscale("log")
+                    ax.set_xlim(edges[0], edges[-1])
+                    ax.set_xlabel(xlabel, fontsize=13)
+                    ax.set_ylabel(
+                        "Components [%]" if key == "component" else "Cells [%]",
+                        fontsize=12,
+                    )
+                    ax.set_title(f"{chr(97 + i)})", loc="left", fontsize=13)
             axes[0, 0].legend(frameon=False, fontsize=10, loc="upper left")
             span = "all altitudes" if region == "all" else f"{lo:g}–{hi:g} km"
             fig.suptitle(f"{field.capitalize()} B, {span}", fontsize=13)
@@ -187,7 +182,7 @@ def summarize(out, cache=None):
     df.to_csv(out / "statistics.csv", index=False)
     plot_medians(df, out)
     plot_medians(df, out, signal_to_error=True)
-    plot_ramstad(cache, out)
+    plot_ramstad(results["smoothed"], out)
     return df
 
 
@@ -244,7 +239,7 @@ def plot_medians(df, out, *, signal_to_error=False):
     plt.close(fig)
 
 
-def plot_ramstad(cache, out):
+def plot_ramstad(smoothed, out):
     """Compare with the two published medians in Ramstad et al. (2020), Fig. S3.
 
     DOI 10.1038/s41550-020-1099-y. Each pair is divergence/field in inverse
@@ -266,10 +261,10 @@ def plot_ramstad(cache, out):
         ):
             ax = axes[row, col]
             for width, color in zip(DISPLAY, ("C0", "k", "C1", "C2")):
-                if not (cache / f"smoothed-{width}.npz").exists():
+                if width not in smoothed:
                     continue
-                with np.load(cache / f"smoothed-{width}.npz") as data:
-                    values = data[metric][:, :, data["height"] < limit].ravel()
+                data = smoothed[width]
+                values = data[metric][:, :, data["height"] < limit].ravel()
                 values = values[np.isfinite(values)]
                 count, edges = np.histogram(values, np.logspace(*exponents, 51))
                 ax.stairs(
@@ -323,14 +318,7 @@ def plot_ramstad(cache, out):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path)
-    parser.add_argument(
-        "--cached",
-        action="store_true",
-        help="Read existing raw- and smoothed-*.npz diagnostics instead of paired Grids.",
-    )
     args = parser.parse_args()
     output = Path(tempfile.mkdtemp(prefix="histograms-", dir=args.directory))
     print(output, flush=True)
-    if not args.cached:
-        calculate(args.directory, output)
-    summarize(output, args.directory if args.cached else output)
+    summarize(calculate(args.directory), output)
